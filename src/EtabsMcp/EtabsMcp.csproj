@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>etabs-mcp</AssemblyName>
+    <RootNamespace>EtabsMcp</RootNamespace>
+    <Version>0.1.0</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Override with: dotnet build -p:EtabsDir="C:\path\to\ETABS 22" -->
+    <EtabsDir Condition="'$(EtabsDir)' == ''">C:\Program Files\Computers and Structures\ETABS 22</EtabsDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+    <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
+    <Reference Include="ETABSv1">
+      <HintPath>$(EtabsDir)\ETABSv1.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>
