@@ -29,7 +29,7 @@ It does not check ETABS; step 3 does.
 If it is not registered:
 
 ```powershell
-cd D:\pratheba\github\etabs-mcp
+cd C:\path\to\etabs-mcp
 powershell -ExecutionPolicy Bypass -File .\update.ps1
 ```
 
@@ -120,7 +120,7 @@ is not changed.
 **Turn it on or off**, then restart Claude:
 
 ```powershell
-cd D:\pratheba\github\etabs-mcp
+cd C:\path\to\etabs-mcp
 powershell -ExecutionPolicy Bypass -File .\update.ps1 -Mode study
 powershell -ExecutionPolicy Bypass -File .\update.ps1 -Mode operate
 powershell -ExecutionPolicy Bypass -File .\update.ps1
@@ -210,7 +210,7 @@ base shear.
 Claude can stay open. Add `-Mode study` or `-Mode operate` if you use that mode:
 
 ```powershell
-cd D:\pratheba\github\etabs-mcp
+cd C:\path\to\etabs-mcp
 powershell -ExecutionPolicy Bypass -File .\update.ps1
 ```
 
