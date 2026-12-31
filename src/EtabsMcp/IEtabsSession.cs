@@ -8,13 +8,17 @@ public interface IEtabsSession
     LoadsInfo GetLoads();
     IReadOnlyList<TableInfo> GetTables();
     IReadOnlyList<FieldInfo> GetFields(string table);
-    TableData ReadTable(string table, IReadOnlyList<string>? cases);
+    TableData ReadTable(string table, IReadOnlyList<string>? cases, IReadOnlyList<string>? columns = null, string? group = null);
     FrameForces GetFrameForces(IReadOnlyList<string> frames, string? label, string? story, IReadOnlyList<string> cases);
+    MemberReport GetMembers(IReadOnlyList<string> frames, string? label, string? story);
+    DesignSummary GetDesignSummary();
+    SeismicCheck GetSeismicCheck(SeismicRequest request);
 }
 
 public record StatusInfo(
     string EtabsVersion, string ModelFile, bool ModelLocked, string ApiUnits,
-    int CasesFinished, int CasesTotal, string ServerMode, string? Warning);
+    int CasesFinished, int CasesTotal, string? LastAnalysis, bool ConcreteDesignAvailable, bool SteelDesignAvailable,
+    string ServerMode, string? Warning);
 
 public record StoryInfo(string Name, double Elevation, double Height);
 
@@ -36,7 +40,7 @@ public record LoadsInfo(
 public record TableInfo(string Name, bool Importable);
 public record FieldInfo(string Name, string Description, string Units, bool Importable);
 
-/// <param name="Cases">Cases and combinations asked for. Empty when the selection in ETABS was used.</param>
+/// <param name="Cases">Cases and combinations the rows are for. Empty when the table does not depend on them.</param>
 public record TableData(
     string ModelFile, string Table, IReadOnlyList<string> Columns, IReadOnlyList<string> Units,
     IReadOnlyList<string?[]> Rows, IReadOnlyList<string> Cases, string? Warning);
@@ -48,3 +52,24 @@ public record FrameForceRow(
 public record FrameForces(
     string ModelFile, string ForceUnit, string LengthUnit, string MomentUnit,
     IReadOnlyList<FrameForceRow> Rows, string? Warning);
+
+/// <param name="Support">restraint, column, wall, beam, pinned members only, or none.</param>
+/// <param name="Released">Moment components of the member itself that are released at this end.</param>
+public record MemberEnd(
+    string Point, double X, double Y, double Z, string Support, IReadOnlyList<string> Released,
+    IReadOnlyList<ConnectedFrame> Frames, IReadOnlyList<string> Walls);
+
+/// <param name="SupportsBetweenEnds">Columns and walls the member passes over, with the distance from end I.</param>
+/// <param name="Modifiers">Stiffness modifiers other than 1, section and object multiplied together.</param>
+public record MemberInfo(
+    string UniqueName, string Label, string Story, string Type, string Section, string? Material,
+    double? Depth, double? Width, double Length, double ClearLength, bool LikelyCantilever,
+    IReadOnlyList<MidSupport> SupportsBetweenEnds, string? DesignFrameType,
+    IReadOnlyDictionary<string, double> Modifiers, IReadOnlyList<string> Groups, MemberEnd EndI, MemberEnd EndJ);
+
+public record MidSupport(string Kind, string UniqueName, string? Label, double DistanceFromI);
+
+public record MemberReport(string ModelFile, string LengthUnit, IReadOnlyList<MemberInfo> Members);
+
+public record SeismicRequest(
+    IReadOnlyList<string> StaticCases, IReadOnlyList<string> SpectrumCases, double? DriftLimit, double? TorsionLimit);

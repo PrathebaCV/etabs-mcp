@@ -8,7 +8,7 @@ namespace EtabsMcp;
 /// Reads the model through the ETABS API. Nothing here edits, unlocks, analyses or saves the model.
 /// The only state changed is which load cases ETABS outputs results for, and that is always put back.
 /// </summary>
-public sealed class EtabsSession : IEtabsSession
+public sealed partial class EtabsSession : IEtabsSession
 {
     private readonly cSapModel _model;
     private readonly int _instances;
@@ -44,12 +44,23 @@ public sealed class EtabsSession : IEtabsSession
         double number = 0;
         Check(_model.GetVersion(ref version, ref number), "read the ETABS version");
         var status = CaseStatus();
+        var locked = _model.GetModelIsLocked();
         return new StatusInfo(
-            version, ModelFile, _model.GetModelIsLocked(), _model.GetPresentUnits().ToString(),
-            status.Values.Count(s => s == 4), status.Count, "read-only",
+            version, ModelFile, locked, _model.GetPresentUnits().ToString(),
+            status.Values.Count(s => s == 4), status.Count, locked ? LastAnalysis() : null,
+            _model.DesignConcrete.GetResultsAvailable(), _model.DesignSteel.GetResultsAvailable(), "read-only",
             _instances > 1
                 ? $"{_instances} ETABS windows are open. Check modelFile is the one you want, or close the others."
                 : null);
+    }
+
+    /// <summary>When the last analysis run finished, as ETABS writes it. Null when ETABS has no record.</summary>
+    private string? LastAnalysis()
+    {
+        const string table = "Analysis Messages";
+        if (GetTables().All(t => t.Name != table)) return null;
+        var data = ReadTable(table, null, ["DateTime"]);
+        return data.Rows.Count == 0 ? null : data.Rows[^1][0];
     }
 
     public ModelSummary GetSummary()
@@ -148,15 +159,21 @@ public sealed class EtabsSession : IEtabsSession
             keys[i], descriptions[i] ?? "", units[i] ?? "", importable[i])).ToList();
     }
 
-    public TableData ReadTable(string table, IReadOnlyList<string>? cases)
+    public TableData ReadTable(
+        string table, IReadOnlyList<string>? cases, IReadOnlyList<string>? columns = null, string? group = null)
     {
-        var fieldUnits = GetFields(table).ToDictionary(f => f.Name, f => f.Units);
+        var fields = GetFields(table);
+        var fieldUnits = fields.ToDictionary(f => f.Name, f => f.Units);
+        var wantedColumns = Wanted();
+        // ETABS ignores a group it does not know and returns every row, so the name has to be checked here.
+        if (!string.IsNullOrEmpty(group)) group = GroupName(group);
         var db = _model.DatabaseTables;
 
         var display = DisplaySelection();
         if (cases is not { Count: > 0 })
         {
-            var current = Read([], null);
+            var dependsOnCases = fields.Any(f => f.Name is "OutputCase" or "Case");
+            var current = Read(dependsOnCases ? [.. display.Cases, .. display.Combos] : [], null);
             return current.Rows.Count == 0 && display.Cases.Length + display.Combos.Length == 0
                 ? current with { Warning = "No load cases are selected for tables in ETABS. Name the cases you want." }
                 : current;
@@ -180,43 +197,34 @@ public sealed class EtabsSession : IEtabsSession
         TableData Read(IReadOnlyList<string> used, string? note)
         {
             int version = 0, n = 0;
-            string[] wanted = [""], columns = [], cells = [];
-            Check(db.GetTableForDisplayArray(table, ref wanted, "", ref version, ref columns, ref n, ref cells),
+            string[] wanted = [.. wantedColumns], returned = [], cells = [];
+            Check(db.GetTableForDisplayArray(table, ref wanted, group ?? "", ref version, ref returned, ref n, ref cells),
                 $"read table '{table}' (if it is a results table, check the analysis has been run)");
-            columns ??= [];
+            returned ??= [];
             cells ??= [];
-            var width = columns.Length;
+            var width = returned.Length;
             if (n > 0 && cells.Length != n * width)
                 throw new McpException($"ETABS returned {cells.Length} cells for {n} rows of {width} columns in '{table}'.");
             var rows = new List<string?[]>(n);
             for (var i = 0; i < n; i++) rows.Add(cells[(i * width)..((i + 1) * width)]);
-            return new TableData(ModelFile, table, columns,
-                columns.Select(c => fieldUnits.GetValueOrDefault(c, "")).ToList(), rows, used, note);
+            return new TableData(ModelFile, table, returned,
+                returned.Select(c => fieldUnits.GetValueOrDefault(c, "")).ToList(), rows, used, note);
+        }
+
+        // ETABS drops a column it does not know. Reading everything instead lets the caller list the real ones.
+        string[] Wanted()
+        {
+            if (columns is not { Count: > 0 }) return [""];
+            var known = columns.Select(c => fields.FirstOrDefault(f => f.Name.Equals(c, StringComparison.OrdinalIgnoreCase))?.Name).ToList();
+            return known.Contains(null) ? [""] : known.OfType<string>().ToArray();
         }
     }
 
     public FrameForces GetFrameForces(
         IReadOnlyList<string> frames, string? label, string? story, IReadOnlyList<string> cases)
     {
-        var targets = new List<string>(frames);
-        if (label is not null)
-        {
-            string found = "";
-            if (_model.FrameObj.GetNameFromLabel(label, story ?? "", ref found) != 0 || string.IsNullOrEmpty(found))
-                throw new McpException($"No frame has label '{label}' on story '{story}'.");
-            targets.Add(found);
-        }
-
         // Validate everything before touching the output selection.
-        var labels = new Dictionary<string, (string Label, string Story)>();
-        foreach (var frame in targets)
-        {
-            string l = "", s = "";
-            if (_model.FrameObj.GetLabelFromName(frame, ref l, ref s) != 0)
-                throw new McpException(
-                    $"No frame has unique name '{frame}'. For a label such as B12, use the label and story parameters.");
-            labels[frame] = (l, s);
-        }
+        var labels = ResolveFrames(frames, label, story);
         var (newCases, newCombos) = Resolve(cases);
 
         // A results call makes ETABS copy the API output selection over the table display selection,
@@ -358,6 +366,13 @@ public sealed class EtabsSession : IEtabsSession
 
         static string? Find(string[] all, string name) =>
             all.FirstOrDefault(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private string GroupName(string group)
+    {
+        var groups = Names(_model.GroupDef.GetNameList, "groups");
+        return groups.FirstOrDefault(g => g.Equals(group, StringComparison.OrdinalIgnoreCase))
+            ?? throw new McpException($"No group is called '{group}'. Groups: {string.Join(", ", groups)}.");
     }
 
     private McpException UnknownTable(string table)

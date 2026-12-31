@@ -1,6 +1,6 @@
 # ETABS MCP: User Guide
 
-Version 0.1 (read-only). Ask Claude questions about the model open in ETABS.
+Version 0.2 (read-only). Ask Claude questions about the model open in ETABS.
 
 This version **cannot** edit, unlock, analyse or save your model.
 
@@ -53,6 +53,10 @@ Write normally. Naming the load case or combination gives the best results.
 | Code check | "Compare story drifts for EX and EY with a limit of 0.004." |
 | Base reactions | "Give base reactions for Dead and Live in kN." |
 | Beam forces | "Get M3 and V2 along beam B12 on story 3 for DL1.5LL1.5." |
+| Why a member fails | "Look at beam B2 on story 3. What supports it, and is it a cantilever?" |
+| Design check | "Summarise the concrete design. Which members fail, and what governs?" |
+| Earthquake check | "Run a seismic check with a drift limit of 0.004." |
+| Counting | "How many frames use each section?" |
 | Any other table | "Which ETABS tables cover column design? Show the first 20 rows." |
 
 ## 5. Review checklist
@@ -76,13 +80,19 @@ For check 9, save your own work before closing ETABS.
 ## 6. Reading the answers
 
 - **Units** come from ETABS and appear with each result. If your model uses N
-  and mm, moments are in N-mm. You can ask Claude to convert.
+  and mm, moments are in N-mm. Ask for kN and the server returns forces in kN,
+  moments in kN-m and line loads in kN/m. Lengths and areas are not changed.
 - **Rounding:** tables hold the values as ETABS displays them, so a period may
   read 0.239 rather than 0.2393. Frame forces come at full precision.
 - **Load cases:** if you do not name any, tables use the cases currently
   selected for tables in ETABS.
+  The answer lists them as `casesUsed`.
 - **Drift** is the value ETABS reports. Code amplification factors are not
   applied unless you ask Claude to do so.
+- **Limits:** `seismic_check` knows no design code. It only says pass or fail for
+  a limit you give it.
+- **Cantilevers** are worked out from geometry, supports and end releases. Slabs
+  are not counted as support, and the result is a hint to check, not a design check.
 - Check important values in ETABS before using them in a design or report.
 
 ## 7. What it touches in ETABS
@@ -96,14 +106,17 @@ is not changed.
 
 | Tool | What it does |
 |---|---|
-| `etabs_status` | Connection, file, units, lock state, analysis progress |
+| `etabs_status` | Connection, file, units, lock state, last analysis time, whether design results exist |
 | `model_summary` | Stories, object counts, materials, sections |
 | `list_loads` | Patterns, cases, combinations |
 | `list_tables` | Find tables by name |
 | `describe_table` | Columns and units of a table |
-| `read_table` | Any table, with filters, sorting and paging |
-| `get_results` | Base reactions, story drifts, story forces, modal periods and mass |
+| `read_table` | Any table, with filters (including `in`), grouping, sorting, paging, an ETABS group and kN output |
+| `get_results` | Base reactions, story drifts, forces, torsion ratios and stiffness, modal periods and mass |
 | `get_frame_forces` | P, V2, V3, T, M2, M3 along chosen frames |
+| `get_member_info` | What a member is and what supports it: section, clear length, releases, modifiers, connected frames and walls |
+| `design_summary` | Concrete design: failed members grouped, governing results, framing type overwrites |
+| `seismic_check` | Spectrum against static base shear, drifts, torsion ratios, modal mass |
 
 ## 9. Problems
 

@@ -101,6 +101,9 @@ tables cover most of the model and results without one tool per API method.
 | `read_table` | Rows with field selection, filters and paging |
 | `get_results` | Shortcuts: base reactions, story drifts, story forces, modal |
 | `get_frame_forces` | Forces for named frames and chosen cases or combos |
+| `get_member_info` | Section, clear length, releases, modifiers, and what supports each end |
+| `design_summary` | Concrete design errors grouped, governing results, overwrites |
+| `seismic_check` | Spectrum against static shear, drift, torsion, modal mass |
 
 ### Operate (needs `operate` mode)
 
@@ -163,6 +166,13 @@ conversation. Check that this is acceptable for client projects.
 - Reading an empty selection returns code 1 with a count of 0. This is not an error.
 - Each Claude session starts its own server, so a named mutex stops two servers
   from changing the selection at the same time.
+- ETABS ignores a group name it does not know and returns every row, so the server
+  checks the name first.
+- Asking ETABS for only the columns needed gives the same rows with less data.
+- ETABS lists only the frames that end at a joint. A beam can also rest on the middle
+  of a girder or run over a column, so `get_member_info` checks geometry as well.
+- Displacement ratios across the loaded direction are large but meaningless, so
+  `seismic_check` reports only the ratio in the direction of the load.
 
 ## 6. Risks
 
@@ -184,6 +194,7 @@ conversation. Check that this is acceptable for client projects.
 | 1. Read-only server | All read tools, registered in Claude Code | Values match ETABS on screen |
 | 2. Operate | Analysis, save-as | Works on a copy of a model |
 | 3. Edit | Preview/apply, unlock, backup, audit log | An edit is applied and the backup restores on a copy |
+| 1b. Review tools | Member, design and seismic summaries; grouping (built 2026-12-31) | Values match the tables and the API |
 | 4. Extend | Object tools, design checks, reports | Driven by actual use |
 
 Unit tests cover paging, filters, tokens and modes against a fake ETABS

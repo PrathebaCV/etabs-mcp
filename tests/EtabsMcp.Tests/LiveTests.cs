@@ -17,8 +17,8 @@ public sealed class LiveTests(ITestOutputHelper output) : IAsyncLifetime
 {
     private static readonly string[] ToolNames =
     [
-        "describe_table", "etabs_status", "get_frame_forces", "get_results",
-        "list_loads", "list_tables", "model_summary", "read_table",
+        "describe_table", "design_summary", "etabs_status", "get_frame_forces", "get_member_info", "get_results",
+        "list_loads", "list_tables", "model_summary", "read_table", "seismic_check",
     ];
 
     private readonly cSapModel _model = ((cHelper)new Helper()).GetObject("CSI.ETABS.API.ETABSObject").SapModel;
@@ -171,6 +171,8 @@ public sealed class LiveTests(ITestOutputHelper output) : IAsyncLifetime
     [InlineData("story_forces")]
     [InlineData("modal_periods")]
     [InlineData("modal_mass")]
+    [InlineData("story_torsion")]
+    [InlineData("story_stiffness")]
     public async Task Every_result_shortcut_returns_rows(string result)
     {
         var watch = Stopwatch.StartNew();
@@ -188,6 +190,142 @@ public sealed class LiveTests(ITestOutputHelper output) : IAsyncLifetime
         output.WriteLine(fields.GetRawText());
         Assert.Contains(fields.GetProperty("fields").EnumerateArray(),
             f => f.GetProperty("name").GetString() == "Height" && f.GetProperty("units").GetString() != "");
+    }
+
+    [Fact]
+    public async Task Asking_for_some_columns_gives_the_same_values_as_asking_for_all()
+    {
+        var all = Rows(await Call("read_table", new() { ["table"] = "Story Definitions" }));
+        var some = Rows(await Call("read_table", new() { ["table"] = "Story Definitions", ["fields"] = new[] { "height", "Story" } }));
+        Assert.NotEmpty(some);
+        Assert.Equal(all.Select(r => (r["Story"], r["Height"])), some.Select(r => (r["Story"], r["Height"])));
+        Assert.Contains("Columns:", await Error("read_table", new() { ["table"] = "Story Definitions", ["fields"] = new[] { "nope" } }));
+    }
+
+    [Fact]
+    public async Task Grouped_counts_add_up_to_the_table()
+    {
+        const string table = "Frame Assignments - Section Properties";
+        var page = await Call("read_table", new() { ["table"] = table, ["groupBy"] = new[] { "SectProp" }, ["limit"] = 1000 });
+        output.WriteLine(page.GetRawText());
+        int n = 0;
+        string[] names = [];
+        _model.FrameObj.GetNameList(ref n, ref names);
+        Assert.Equal(n, page.GetProperty("totalRows").GetInt32());
+        Assert.Equal(n, Rows(page).Sum(r => int.Parse(r["Count"])));
+    }
+
+    [Fact]
+    public async Task A_group_limits_rows_to_its_objects_and_an_unknown_group_is_an_error()
+    {
+        const string table = "Frame Assignments - Section Properties";
+        int n = 0;
+        string[] groups = [];
+        _model.GroupDef.GetNameList(ref n, ref groups);
+        foreach (var group in groups.Where(g => g != "All"))
+        {
+            int count = 0;
+            int[] types = [];
+            string[] names = [];
+            _model.GroupDef.GetAssignments(group, ref count, ref types, ref names);
+            var frames = count == 0 ? [] : names.Where((_, i) => types[i] == 2).Order().ToList();
+            if (frames.Count is 0 or > 1000) continue;
+            var page = await Call("read_table", new() { ["table"] = table, ["group"] = group.ToLowerInvariant(), ["limit"] = 1000 });
+            output.WriteLine($"{group}: {frames.Count} frames");
+            Assert.Equal(frames, Rows(page).Select(r => r["UniqueName"]).Order());
+        }
+        Assert.Contains("No group", await Error("read_table", new() { ["table"] = table, ["group"] = "no such group" }));
+    }
+
+    [Fact]
+    public async Task Default_reads_name_the_cases_they_cover()
+    {
+        var (cases, combos) = DisplaySelection();
+        var page = await Call("get_results", new() { ["result"] = "base_reactions", ["limit"] = 1000 });
+        Assert.Equal(cases.Concat(combos), page.GetProperty("casesUsed").EnumerateArray().Select(c => c.GetString()));
+        var stories = await Call("read_table", new() { ["table"] = "Story Definitions" });
+        Assert.Empty(stories.GetProperty("casesUsed").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Kilonewtons_match_the_model_units()
+    {
+        var loadCase = FinishedCases().First(IsStatic);
+        Dictionary<string, object?> Args(bool kn) => new() { ["result"] = "base_reactions", ["cases"] = new[] { loadCase }, ["kilonewtons"] = kn };
+        var model = await Call("get_results", Args(false));
+        var kn = await Call("get_results", Args(true));
+        Assert.Equal("kN", kn.GetProperty("units").GetProperty("FZ").GetString());
+        Assert.Equal("kN-m", kn.GetProperty("units").GetProperty("MX").GetString());
+        foreach (var column in new[] { "FX", "FZ", "MX" })
+            Close(Num(Rows(model)[0][column]) * Si(model.GetProperty("units").GetProperty(column).GetString()!),
+                Num(Rows(kn)[0][column]) * 1000, 1e-8, 1e-3);
+    }
+
+    [Fact]
+    public async Task Member_info_matches_the_api_connectivity()
+    {
+        var (frame, label, story) = FirstFrameWithForces("", out _);
+        var member = (await Call("get_member_info", new() { ["label"] = label, ["story"] = story })).GetProperty("members")[0];
+        output.WriteLine(member.GetRawText());
+        Assert.Equal(frame, member.GetProperty("uniqueName").GetString());
+        string section = "", auto = "", i = "", j = "";
+        _model.FrameObj.GetSection(frame, ref section, ref auto);
+        Assert.Equal(section, member.GetProperty("section").GetString());
+        _model.FrameObj.GetPoints(frame, ref i, ref j);
+        foreach (var (end, point) in new[] { ("endI", i), ("endJ", j) })
+        {
+            Assert.Equal(point, member.GetProperty(end).GetProperty("point").GetString());
+            int n = 0;
+            int[] types = [], numbers = [];
+            string[] names = [];
+            _model.PointObj.GetConnectivity(point, ref n, ref types, ref names, ref numbers);
+            var found = member.GetProperty(end).GetProperty("frames").EnumerateArray().Select(f => f.GetProperty("uniqueName").GetString()).ToList();
+            Assert.Subset(found.ToHashSet(), names.Where((name, k) => types[k] == 2 && name != frame).ToHashSet<string?>());
+        }
+    }
+
+    [Fact]
+    public async Task Design_summary_agrees_with_the_design_tables()
+    {
+        var watch = Stopwatch.StartNew();
+        var summary = await Call("design_summary");
+        output.WriteLine($"{watch.ElapsedMilliseconds} ms {summary.GetRawText()}");
+        Assert.Equal(_model.DesignConcrete.GetResultsAvailable(), summary.GetProperty("resultsAvailable").GetBoolean());
+        foreach (var part in summary.GetProperty("results").EnumerateArray())
+        {
+            var table = part.GetProperty("table").GetString()!;
+            foreach (var g in part.GetProperty("governing").EnumerateArray())
+            {
+                var quantity = g.GetProperty("quantity").GetString()!;
+                var top = Rows(await Call("read_table", new()
+                    { ["table"] = table, ["fields"] = new[] { quantity }, ["sortBy"] = quantity, ["descending"] = true, ["limit"] = 1 }));
+                Close(Num(top[0][quantity]), g.GetProperty("value").GetDouble(), 1e-9);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Seismic_check_agrees_with_the_tables_and_restores_the_selection()
+    {
+        var before = DisplaySelection();
+        var watch = Stopwatch.StartNew();
+        var check = await Call("seismic_check", new() { ["driftLimit"] = 0.004 });
+        output.WriteLine($"{watch.ElapsedMilliseconds} ms {check.GetRawText()}");
+        var after = DisplaySelection();
+        Assert.Equal(before.Cases, after.Cases);
+        Assert.Equal(before.Combos, after.Combos);
+        var drifts = check.GetProperty("largestDrifts").EnumerateArray().ToList();
+        Assert.NotEmpty(drifts);
+        foreach (var d in drifts)
+        {
+            var top = Rows(await Call("get_results", new()
+            {
+                ["result"] = "story_drifts", ["cases"] = new[] { d.GetProperty("case").GetString() },
+                ["sortBy"] = "Drift", ["descending"] = true, ["sortByAbsolute"] = true, ["limit"] = 1,
+            }));
+            Close(Math.Abs(Num(top[0]["Drift"])), d.GetProperty("drift").GetDouble(), 1e-9);
+            Assert.Equal(d.GetProperty("drift").GetDouble() <= 0.004, d.GetProperty("withinLimit").GetBoolean());
+        }
     }
 
     [Fact]
