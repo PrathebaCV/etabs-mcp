@@ -27,7 +27,7 @@ var mcp = builder.Services
             ? "It can also run the analysis and save to a new file. Do either only when the user asks for it. It cannot edit the model. "
             : "Read-only: it cannot edit, analyse or save. ") +
         "Call etabs_status first. Always quote units, load case or combination, and source table with results. " +
-        "For a design or earthquake review start with design_summary and seismic_check. Before explaining a failing member, " +
+        "For a design or earthquake review start with design_summary and seismic_check. For twisting or slow modal mass, use torsion_diagnosis. Before explaining a failing member, " +
         "look at it with get_member_info. " +
         "To find an extreme value, sort on the server (sortBy, sortByAbsolute), and use groupBy to count similar rows, " +
         "instead of paging through rows.")

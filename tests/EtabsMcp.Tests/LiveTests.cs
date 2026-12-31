@@ -18,7 +18,7 @@ public sealed class LiveTests(ITestOutputHelper output) : IAsyncLifetime
     private static readonly string[] ToolNames =
     [
         "describe_table", "design_summary", "etabs_status", "get_frame_forces", "get_member_info", "get_results",
-        "list_loads", "list_tables", "model_summary", "read_table", "seismic_check",
+        "list_loads", "list_tables", "model_summary", "read_table", "seismic_check", "torsion_diagnosis",
     ];
 
     private readonly cSapModel _model = TestEtabs.Attach();
@@ -53,6 +53,25 @@ public sealed class LiveTests(ITestOutputHelper output) : IAsyncLifetime
             double elevation = 0;
             _model.Story.GetElevation(story.GetProperty("name").GetString()!, ref elevation);
             Assert.Equal(elevation, story.GetProperty("elevation").GetDouble(), 6);
+        }
+    }
+
+    [Fact]
+    public async Task Torsion_diagnosis_agrees_with_itself_and_restores_the_selection()
+    {
+        var before = DisplaySelection();
+        var report = await Call("torsion_diagnosis");
+        output.WriteLine(report.GetRawText());
+        var after = DisplaySelection();
+        Assert.Equal(before.Cases, after.Cases);
+        Assert.Equal(before.Combos, after.Combos);
+        foreach (var d in report.GetProperty("directions").EnumerateArray())
+        {
+            // Two independent routes to the centre of stiffness: floor movements and base reactions.
+            var lowest = d.GetProperty("floors").EnumerateArray().Last();
+            var difference = Math.Abs(lowest.GetProperty("centreOfStiffness").GetDouble() - d.GetProperty("centreOfStiffnessAtBase").GetDouble());
+            Assert.True(difference < 0.05 * lowest.GetProperty("width").GetDouble(), $"{difference}");
+            Assert.Equal(1, d.GetProperty("lines").EnumerateArray().Sum(l => l.GetProperty("swayShare").GetDouble()), 6);
         }
     }
 

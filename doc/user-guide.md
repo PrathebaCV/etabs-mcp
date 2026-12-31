@@ -1,6 +1,6 @@
 # ETABS MCP: User Guide
 
-Version 0.3. Ask Claude questions about the model open in ETABS.
+Version 0.4. Ask Claude questions about the model open in ETABS.
 
 By default it is **read-only**: it cannot edit, unlock, analyse or save your
 model. You can switch on **operate mode** to let Claude run the analysis and save
@@ -59,6 +59,7 @@ Write normally. Naming the load case or combination gives the best results.
 | Why a member fails | "Look at beam B2 on story 3. What supports it, and is it a cantilever?" |
 | Design check | "Summarise the concrete design. Which members fail, and what governs?" |
 | Earthquake check | "Run a seismic check with a drift limit of 0.004." |
+| Causes of torsion | "Why does this building twist?" or "Why is modal mass slow to reach 90%?" |
 | Counting | "How many frames use each section?" |
 | Any other table | "Which ETABS tables cover column design? Show the first 20 rows." |
 
@@ -97,6 +98,11 @@ For check 9, save your own work before closing ETABS.
 - **Torsion:** ETABS reports maximum over *average* displacement. IS 1893 Part
   1:2016 Table 5 uses maximum over *minimum*. `seismic_check` gives both. A code
   ratio of 1.5 is only 1.2 in ETABS terms, so say which one your limit is for.
+- **Causes of torsion:** `torsion_diagnosis` needs a static earthquake case whose load
+  pattern has the no, plus and minus eccentricity options ticked together. Its causes
+  are rules of thumb for choosing what to try. Confirm a change by re-running the
+  analysis. It assumes rigid floors and one diaphragm per story, and says if not. It
+  does not read eccentricity overwrites set for single diaphragms.
 - **Cantilevers** are worked out from geometry, supports and end releases. Slabs
   are not counted as support, and the result is a hint to check, not a design check.
 - Check important values in ETABS before using them in a design or report.
@@ -155,6 +161,7 @@ The second command goes back to read-only. Claude cannot change the mode itself.
 | `get_member_info` | What a member is and what supports it: section, clear length, releases, modifiers, connected frames and walls |
 | `design_summary` | Concrete design: failed members grouped, governing results, framing type overwrites |
 | `seismic_check` | Spectrum against static base shear, drifts, torsion ratios, modal mass |
+| `torsion_diagnosis` | Why the building twists: coupled modes, mass to stiffness gap, what each wall and column line carries, likely causes |
 | `run_analysis` | Operate mode: run chosen load cases |
 | `analysis_status` | Operate mode: progress of that run |
 | `save_model_as` | Operate mode: save to a new file |

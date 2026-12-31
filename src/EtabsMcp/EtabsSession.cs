@@ -28,6 +28,8 @@ public sealed partial class EtabsSession : IEtabsSession
         var processes = Process.GetProcessesByName("ETABS");
         var count = processes.Length;
         var found = options.ProcessId is null || processes.Any(p => p.Id == options.ProcessId);
+        // ETABS only offers the first window opened to callers who name none, and nothing once that one is closed.
+        var target = options.ProcessId ?? (count == 1 ? processes[0].Id : null);
         foreach (var p in processes) p.Dispose();
         if (count == 0)
             throw new McpException("ETABS is not running. Open ETABS and a model, then try again.");
@@ -37,8 +39,9 @@ public sealed partial class EtabsSession : IEtabsSession
 
         const string api = "CSI.ETABS.API.ETABSObject";
         cHelper helper = new Helper();
-        var model = (options.ProcessId is { } pid ? helper.GetObjectProcess(api, pid) : helper.GetObject(api))?.SapModel
+        var model = (target is { } pid ? helper.GetObjectProcess(api, pid) : helper.GetObject(api))?.SapModel
             ?? throw new McpException(
+                (count > 1 ? "Several ETABS windows are open and none could be chosen. Close all but one. " : "") +
                 "ETABS is running but could not be reached. Wait for it to finish loading. If it was started " +
                 "as administrator, restart it normally: ETABS and this server must run at the same level.");
         return new EtabsSession(model, count, options);

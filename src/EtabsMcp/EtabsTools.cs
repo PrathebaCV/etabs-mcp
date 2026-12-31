@@ -164,6 +164,13 @@ public sealed class EtabsTools(EtabsGateway etabs)
         CancellationToken ct = default) =>
         etabs.RunAsync(s => s.GetSeismicCheck(new SeismicRequest(staticCases ?? [], spectrumCases ?? [], driftLimit, torsionLimit, torsionMaxOverMinLimit)), ct);
 
+    [McpServerTool(Name = "torsion_diagnosis", ReadOnly = true, OpenWorld = false)]
+    [Description("Why a building twists, or why modal mass participation is slow to build up. Gives which modes mix sway and twist, " +
+        "the mode reaching 90% mass, and for each direction: the gap between centre of mass and centre of stiffness on every floor, " +
+        "how easily the building twists compared with swaying, which wall and column lines carry the load and resist twisting, " +
+        "and likely causes with the most effective remedy first. Needs a completed analysis.")]
+    public Task<TorsionReport> Torsion(CancellationToken ct) => etabs.RunAsync(s => s.GetTorsionDiagnosis(), ct);
+
     private static string[] CheckFrames(string[]? frames, string? label, string? story)
     {
         if (string.IsNullOrEmpty(label) != string.IsNullOrEmpty(story)) throw new McpException("label and story go together.");

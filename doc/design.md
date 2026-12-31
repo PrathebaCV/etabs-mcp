@@ -1,6 +1,6 @@
 # ETABS MCP Server: Design
 
-Status: **Approved. Phases 0, 1, 1b and 2 done; phase 3 is next** | Date: 2026-12-31
+Status: **Approved. Phases 0, 1, 1b, 2 and 2b done; phase 3 is next** | Date: 2026-12-31
 
 ## 1. Goal
 
@@ -104,6 +104,7 @@ tables cover most of the model and results without one tool per API method.
 | `get_member_info` | Section, clear length, releases, modifiers, and what supports each end |
 | `design_summary` | Concrete design errors grouped, governing results, overwrites |
 | `seismic_check` | Spectrum against static shear, drift, torsion, modal mass |
+| `torsion_diagnosis` | Why the building twists: coupled modes, mass to stiffness gap, share of each line, likely causes |
 
 ### Operate (needs `operate` mode)
 
@@ -185,8 +186,28 @@ conversation. Check that this is acceptable for client projects.
 - Displacement ratios across the loaded direction are large but meaningless, so
   `seismic_check` reports only the ratio in the direction of the load.
 
-## 6. Risks
+### Torsion diagnosis: method
 
+ETABS leaves the centre of rigidity blank unless asked to calculate it, so the
+tool works it out from a static earthquake case with three steps: no
+eccentricity, plus and minus.
+
+- The plus and minus steps differ only by a known twisting moment, which gives the
+  twisting stiffness of each floor. The twist in the first step then gives the
+  distance from centre of mass to centre of stiffness.
+- Base reactions, with the twist removed, give each line's share of stiffness and
+  a second estimate of the centre of stiffness. A live test compares the two.
+- Causes are reported when the modes mix (10% twist or more in the sway mode),
+  when the gap is over 10% of the width, or when the twisting to sway frequency
+  ratio is below 1. These are rules of thumb, not code limits.
+- The eccentricity is taken as the pattern's ratio times the floor's width.
+  Overwrites for single diaphragms are not read.
+
+**Connection fix (v0.4.0):** `GetObject` returns only the first ETABS window opened,
+and nothing once that one is closed. With one window open, the server now attaches
+to it by process id.
+
+## 6. Risks
 | Risk | Mitigation |
 |---|---|
 | DLL behaves differently on .NET 10 | Test first, in phase 0 |
@@ -205,8 +226,9 @@ conversation. Check that this is acceptable for client projects.
 | 1. Read-only server | **Done** 2026-12-31 (v0.1.0) | All read tools, registered in Claude Code | Values match ETABS |
 | 1b. Review tools | **Done** 2026-12-31 (v0.2.0) | Member, design and seismic summaries; grouping | Values match the tables and the API |
 | 2. Operate | **Done** 2026-12-31 (v0.3.0) | Torsion ratio fix, update script, `run_analysis`, `save_model_as` | Works on a copy of a model |
+| 2b. Torsion diagnosis | **Done** 2026-12-31 (v0.4.0) | `torsion_diagnosis`, connection fix | Exact on buildings solved by hand; two routes agree on a real model |
 | 3. Edit | **Next** | Preview/apply, unlock, backup, audit log | An edit is applied and the backup restores on a copy |
-| 4. Extend | Not started | Object tools, design checks, reports | Driven by actual use |
+| 4. Extend | Not started (add or move walls may come forward, to try torsion fixes) | Object tools, design checks, reports | Driven by actual use |
 
 ### Phase 2 scope
 

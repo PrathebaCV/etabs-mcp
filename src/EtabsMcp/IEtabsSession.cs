@@ -13,6 +13,7 @@ public interface IEtabsSession
     MemberReport GetMembers(IReadOnlyList<string> frames, string? label, string? story);
     DesignSummary GetDesignSummary();
     SeismicCheck GetSeismicCheck(SeismicRequest request);
+    TorsionReport GetTorsionDiagnosis();
 
     // Operate mode only.
     AnalysisResult RunAnalysis(string modelFile, IReadOnlyList<string> cases);
