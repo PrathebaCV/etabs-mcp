@@ -153,15 +153,16 @@ public sealed class EtabsTools(EtabsGateway etabs)
 
     [McpServerTool(Name = "seismic_check", ReadOnly = true, OpenWorld = false)]
     [Description("Earthquake results at a glance: spectrum against static base shear with scale factors, largest story drift and " +
-        "largest torsion ratio (maximum over average displacement, in the loaded direction) per case, and modal mass. " +
+        "largest torsion ratio per case in the loaded direction, as maximum over average and as maximum over minimum displacement, and modal mass. " +
         "Reports values only. It knows no design code, so take limits from the code and pass them in.")]
     public Task<SeismicCheck> Seismic(
         [Description("Static earthquake cases. Leave out to use every linear static case that applies a Quake load pattern")] string[]? staticCases = null,
         [Description("Response spectrum cases. Leave out to use all of them")] string[]? spectrumCases = null,
         [Description("Drift ratio limit, for example 0.004")] double? driftLimit = null,
-        [Description("Limit on maximum over average displacement")] double? torsionLimit = null,
+        [Description("Limit on maximum over AVERAGE displacement")] double? torsionLimit = null,
+        [Description("Limit on maximum over MINIMUM displacement. This is the ratio in IS 1893 Part 1:2016 Table 5")] double? torsionMaxOverMinLimit = null,
         CancellationToken ct = default) =>
-        etabs.RunAsync(s => s.GetSeismicCheck(new SeismicRequest(staticCases ?? [], spectrumCases ?? [], driftLimit, torsionLimit)), ct);
+        etabs.RunAsync(s => s.GetSeismicCheck(new SeismicRequest(staticCases ?? [], spectrumCases ?? [], driftLimit, torsionLimit, torsionMaxOverMinLimit)), ct);
 
     private static string[] CheckFrames(string[]? frames, string? label, string? story)
     {

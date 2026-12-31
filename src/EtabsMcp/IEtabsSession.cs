@@ -1,6 +1,6 @@
 namespace EtabsMcp;
 
-/// <summary>Read operations on the open model. Only called on the gateway's ETABS thread.</summary>
+/// <summary>Operations on the open model. Only called on the gateway's ETABS thread.</summary>
 public interface IEtabsSession
 {
     StatusInfo GetStatus();
@@ -13,6 +13,10 @@ public interface IEtabsSession
     MemberReport GetMembers(IReadOnlyList<string> frames, string? label, string? story);
     DesignSummary GetDesignSummary();
     SeismicCheck GetSeismicCheck(SeismicRequest request);
+
+    // Operate mode only.
+    AnalysisResult RunAnalysis(string modelFile, IReadOnlyList<string> cases);
+    SaveResult SaveModelAs(string modelFile, string newFile);
 }
 
 public record StatusInfo(
@@ -72,4 +76,11 @@ public record MidSupport(string Kind, string UniqueName, string? Label, double D
 public record MemberReport(string ModelFile, string LengthUnit, IReadOnlyList<MemberInfo> Members);
 
 public record SeismicRequest(
-    IReadOnlyList<string> StaticCases, IReadOnlyList<string> SpectrumCases, double? DriftLimit, double? TorsionLimit);
+    IReadOnlyList<string> StaticCases, IReadOnlyList<string> SpectrumCases, double? DriftLimit, double? TorsionLimit,
+    double? TorsionMaxOverMinLimit = null);
+
+/// <param name="Backup">Copy of the model file as it was before the run. Null when nothing was run.</param>
+public record AnalysisResult(
+    string ModelFile, bool Ran, double Seconds, IReadOnlyDictionary<string, string> Cases, string? Backup, IReadOnlyList<string> Notes);
+
+public record SaveResult(string OriginalFile, string NewFile, IReadOnlyList<string> Notes);

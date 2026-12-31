@@ -5,38 +5,46 @@ using ModelContextProtocol;
 namespace EtabsMcp;
 
 /// <summary>
-/// Reads the model through the ETABS API. Nothing here edits, unlocks, analyses or saves the model.
+/// Reads the model through the ETABS API. Nothing in this file edits, unlocks, analyses or saves the model.
 /// The only state changed is which load cases ETABS outputs results for, and that is always put back.
+/// Running and saving are in EtabsSession.Operate.cs.
 /// </summary>
 public sealed partial class EtabsSession : IEtabsSession
 {
     private readonly cSapModel _model;
     private readonly int _instances;
+    private readonly ServerOptions _options;
 
-    private EtabsSession(cSapModel model, int instances)
+    private EtabsSession(cSapModel model, int instances, ServerOptions options)
     {
+        _options = options;
         _model = model;
         _instances = instances;
     }
 
-    public static IEtabsSession Connect()
+    public static IEtabsSession Connect(ServerOptions options)
     {
         // Checked first so that a read can never cause ETABS to be started.
         var processes = Process.GetProcessesByName("ETABS");
         var count = processes.Length;
+        var found = options.ProcessId is null || processes.Any(p => p.Id == options.ProcessId);
         foreach (var p in processes) p.Dispose();
         if (count == 0)
             throw new McpException("ETABS is not running. Open ETABS and a model, then try again.");
 
+        if (!found)
+            throw new McpException($"ETABS process {options.ProcessId} is not running. This server was started for that process only.");
+
+        const string api = "CSI.ETABS.API.ETABSObject";
         cHelper helper = new Helper();
-        var model = helper.GetObject("CSI.ETABS.API.ETABSObject")?.SapModel
+        var model = (options.ProcessId is { } pid ? helper.GetObjectProcess(api, pid) : helper.GetObject(api))?.SapModel
             ?? throw new McpException(
                 "ETABS is running but could not be reached. Wait for it to finish loading. If it was started " +
                 "as administrator, restart it normally: ETABS and this server must run at the same level.");
-        return new EtabsSession(model, count);
+        return new EtabsSession(model, count, options);
     }
 
-    private string ModelFile => _model.GetModelFilename(true) ?? "";
+    private string ModelFile => ModelFiles.Normalise(_model.GetModelFilename(true));
 
     public StatusInfo GetStatus()
     {
@@ -48,8 +56,8 @@ public sealed partial class EtabsSession : IEtabsSession
         return new StatusInfo(
             version, ModelFile, locked, _model.GetPresentUnits().ToString(),
             status.Values.Count(s => s == 4), status.Count, locked ? LastAnalysis() : null,
-            _model.DesignConcrete.GetResultsAvailable(), _model.DesignSteel.GetResultsAvailable(), "read-only",
-            _instances > 1
+            _model.DesignConcrete.GetResultsAvailable(), _model.DesignSteel.GetResultsAvailable(), _options.Mode,
+            _instances > 1 && _options.ProcessId is null
                 ? $"{_instances} ETABS windows are open. Check modelFile is the one you want, or close the others."
                 : null);
     }
@@ -104,14 +112,7 @@ public sealed partial class EtabsSession : IEtabsSession
             eLoadCaseType type = default;
             int subType = 0;
             Check(_model.LoadCases.GetTypeOAPI(name, ref type, ref subType), $"read load case '{name}'");
-            cases.Add(new LoadCaseInfo(name, type.ToString(), status.GetValueOrDefault(name) switch
-            {
-                1 => "not run",
-                2 => "could not start",
-                3 => "not finished",
-                4 => "finished",
-                _ => "unknown",
-            }));
+            cases.Add(new LoadCaseInfo(name, type.ToString(), StatusName(status.GetValueOrDefault(name))));
         }
 
         var combos = new List<ComboInfo>();
@@ -328,6 +329,15 @@ public sealed partial class EtabsSession : IEtabsSession
         Names((ref int c, ref string[] s) => _model.LoadCases.GetNameList(ref c, ref s), "load cases");
 
     private string[] ComboNames() => Names(_model.RespCombo.GetNameList, "combinations");
+
+    private static string StatusName(int status) => status switch
+    {
+        1 => "not run",
+        2 => "could not start",
+        3 => "not finished",
+        4 => "finished",
+        _ => "unknown",
+    };
 
     private Dictionary<string, int> CaseStatus()
     {

@@ -1,6 +1,6 @@
 # ETABS MCP Server: Design
 
-Status: **Approved; phases 0 and 1 built** | Date: 2026-12-31
+Status: **Approved. Phases 0, 1, 1b and 2 done; phase 3 is next** | Date: 2026-12-31
 
 ## 1. Goal
 
@@ -110,6 +110,7 @@ tables cover most of the model and results without one tool per API method.
 | Tool | Purpose |
 |---|---|
 | `run_analysis` | Run selected cases and report status |
+| `analysis_status` | Progress of the run |
 | `save_model_as` | Save to a new file; never overwrites |
 
 ### Edit (needs `edit` mode)
@@ -171,6 +172,16 @@ conversation. Check that this is acceptable for client projects.
 - Asking ETABS for only the columns needed gives the same rows with less data.
 - ETABS lists only the frames that end at a joint. A beam can also rest on the middle
   of a girder or run over a column, so `get_member_info` checks geometry as well.
+- `RunAnalysis` also saves the model file, so the server backs it up first.
+- A run took about 50 seconds on the test model. It runs in the background, and
+  `analysis_status` reports progress.
+- After a save ETABS reports the model name as `.$et`. The server corrects it.
+- After Save As, ETABS has the new file open, without analysis results.
+- The ETABS "average" displacement is the middle of the largest and smallest. This
+  was checked against joint displacements on 8 stories, so maximum over minimum
+  follows exactly: r / (2 - r).
+- With several windows open the API picks one itself, so operate tools refuse
+  unless the server was started for one process (`--pid`).
 - Displacement ratios across the loaded direction are large but meaningless, so
   `seismic_check` reports only the ratio in the direction of the load.
 
@@ -188,19 +199,29 @@ conversation. Check that this is acceptable for client projects.
 
 ## 7. Plan
 
-| Phase | Deliverable | Done when |
-|---|---|---|
-| 0. Spike | Console app on .NET 10 | It attaches and reads one table |
-| 1. Read-only server | All read tools, registered in Claude Code | Values match ETABS on screen |
-| 2. Operate | Analysis, save-as | Works on a copy of a model |
-| 3. Edit | Preview/apply, unlock, backup, audit log | An edit is applied and the backup restores on a copy |
-| 1b. Review tools | Member, design and seismic summaries; grouping (built 2026-12-31) | Values match the tables and the API |
-| 4. Extend | Object tools, design checks, reports | Driven by actual use |
+| Phase | Status | Deliverable | Done when |
+|---|---|---|---|
+| 0. Spike | **Done** 2026-12-31 | Console app on .NET 10 | It attaches and reads one table |
+| 1. Read-only server | **Done** 2026-12-31 (v0.1.0) | All read tools, registered in Claude Code | Values match ETABS |
+| 1b. Review tools | **Done** 2026-12-31 (v0.2.0) | Member, design and seismic summaries; grouping | Values match the tables and the API |
+| 2. Operate | **Done** 2026-12-31 (v0.3.0) | Torsion ratio fix, update script, `run_analysis`, `save_model_as` | Works on a copy of a model |
+| 3. Edit | **Next** | Preview/apply, unlock, backup, audit log | An edit is applied and the backup restores on a copy |
+| 4. Extend | Not started | Object tools, design checks, reports | Driven by actual use |
+
+### Phase 2 scope
+
+1. **Torsion ratio.** `seismic_check` reports maximum over average displacement.
+   IS 1893 Part 1:2016 Table 5 uses maximum over minimum, so also report that ratio
+   and label both. Pass a code limit of 1.5 as `torsionMaxOverMinLimit`.
+2. **Update script.** Publish each version to its own folder, so an open Claude
+   session no longer blocks an update by locking the files.
+3. **`run_analysis` and `save_model_as`**, only in `operate` mode.
 
 Unit tests cover paging, filters, tokens and modes against a fake ETABS
-interface. Integration tests use a small sample model, never a live project.
+interface. Live tests so far only read, and ran against the model open at the time.
+From phase 2, tests that run, save or change anything use a copy, never a live project.
 
-**Setup needed:** .NET 10 SDK and Git. Neither is currently installed.
+**Setup:** .NET 10 SDK and Git, both installed 2026-12-31.
 
 ```
 etabs-mcp/

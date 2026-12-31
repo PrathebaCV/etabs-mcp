@@ -179,6 +179,19 @@ public class ModelCheckTests
         Assert.Equal((1.28, "G", (bool?)false), (result.MaxOverAverage, result.Story, result.WithinLimit));
     }
 
+    [Theory]
+    [InlineData("1.2", 1.5, true)]    // The IS 1893 trigger of 1.5 on maximum over minimum is only 1.2 in ETABS terms.
+    [InlineData("1.21", 1.53, false)]
+    [InlineData("1.501", 3.01, false)]
+    [InlineData("2.4", null, false)]
+    public void Maximum_over_minimum_follows_from_the_ETABS_ratio(string ratio, double? expected, bool within)
+    {
+        var data = Table(["Story", "OutputCase", "Direction", "Ratio"], ["1", "EY", "Y", ratio]);
+        var result = Assert.Single(ModelChecks.Torsion(data, Shears, null, 1.5));
+        Assert.Equal((expected, (bool?)within), (result.MaxOverMin, result.WithinLimit));
+        Assert.Null(ModelChecks.Torsion(data, Shears, null)[0].WithinLimit);
+    }
+
     [Fact]
     public void Drift_limit_is_optional()
     {

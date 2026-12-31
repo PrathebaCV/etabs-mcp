@@ -162,7 +162,9 @@ public sealed partial class EtabsSession
 
         IReadOnlyList<TorsionResult> torsion = [];
         if (GetTables().Any(t => t.Name == "Story Max Over Avg Displacements"))
-            torsion = ModelChecks.Torsion(Read("Story Max Over Avg Displacements", seismic), shears, request.TorsionLimit);
+            torsion = ModelChecks.Torsion(Read("Story Max Over Avg Displacements", seismic), shears, request.TorsionLimit, request.TorsionMaxOverMinLimit);
+        if (torsion.Count > 0)
+            notes.Add("Codes define torsion differently. IS 1893 Part 1:2016 Table 5 uses maximum over minimum, not the ETABS maximum over average.");
         else notes.Add("ETABS has no maximum over average displacements, usually because there are no diaphragms.");
 
         return new SeismicCheck(ModelFile, shears, comparison,

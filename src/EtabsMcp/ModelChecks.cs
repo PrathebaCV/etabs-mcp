@@ -18,7 +18,8 @@ public record SpectrumCheck(
     string Direction, string SpectrumCase, double SpectrumShear, string StaticCase, double StaticShear, string Units,
     double SpectrumToStatic, double? CurrentScaleFactor, double MultiplierToMatchStatic);
 public record DriftResult(string Case, string Story, string Direction, double Drift, bool? WithinLimit);
-public record TorsionResult(string Case, string Direction, string Story, double MaxOverAverage, bool? WithinLimit);
+/// <param name="MaxOverMin">Null when one side of the floor does not move, or moves the other way.</param>
+public record TorsionResult(string Case, string Direction, string Story, double MaxOverAverage, double? MaxOverMin, bool? WithinLimit);
 public record ModeInfo(string Mode, double Period, double UX, double UY, double RZ);
 public record ModalInfo(string Case, int Modes, double SumUX, double SumUY, IReadOnlyList<ModeInfo> FirstModes);
 public record SeismicCheck(
@@ -98,17 +99,24 @@ public static class ModelChecks
 
     /// <summary>
     /// Largest maximum/average ratio per case, only in the direction the case loads. The ratio across the load
-    /// is a large number divided into a tiny one and says nothing useful.
+    /// is a large number divided into a tiny one and says nothing useful. ETABS takes the average as the middle of the
+    /// largest and smallest displacement, so the maximum/minimum ratio used by some codes follows from it.
     /// </summary>
-    public static IReadOnlyList<TorsionResult> Torsion(TableData data, IReadOnlyList<BaseShear> shears, double? limit)
+    public static IReadOnlyList<TorsionResult> Torsion(TableData data, IReadOnlyList<BaseShear> shears, double? limit, double? maxOverMinLimit = null)
     {
         var t = new Reader(data);
         var direction = shears.ToDictionary(s => s.Case, s => s.Direction);
         return data.Rows
             .Where(r => t.Number(r, "Ratio") is not null && direction.GetValueOrDefault(t.Text(r, "OutputCase")) == t.Text(r, "Direction"))
             .GroupBy(r => t.Text(r, "OutputCase")).Select(g => g.MaxBy(r => t.Number(r, "Ratio"))!)
-            .Select(r => new TorsionResult(t.Text(r, "OutputCase"), t.Text(r, "Direction"), t.Text(r, "Story"),
-                t.Number(r, "Ratio")!.Value, limit is null ? null : t.Number(r, "Ratio") <= limit)).ToList();
+            .Select(r =>
+            {
+                var ratio = t.Number(r, "Ratio")!.Value;
+                double? maxOverMin = ratio < 2 ? Math.Round(ratio / (2 - ratio), 2) : null;
+                bool? within = limit is null && maxOverMinLimit is null ? null
+                    : (limit is null || ratio <= limit) && (maxOverMinLimit is null || maxOverMin <= maxOverMinLimit);
+                return new TorsionResult(t.Text(r, "OutputCase"), t.Text(r, "Direction"), t.Text(r, "Story"), ratio, maxOverMin, within);
+            }).ToList();
     }
 
     public static IReadOnlyList<ModalInfo> Modal(TableData data, int first)

@@ -21,14 +21,10 @@ public sealed class LiveTests(ITestOutputHelper output) : IAsyncLifetime
         "list_loads", "list_tables", "model_summary", "read_table", "seismic_check",
     ];
 
-    private readonly cSapModel _model = ((cHelper)new Helper()).GetObject("CSI.ETABS.API.ETABSObject").SapModel;
+    private readonly cSapModel _model = TestEtabs.Attach();
     private McpClient _client = null!;
 
-    public async Task InitializeAsync() => _client = await McpClient.CreateAsync(new StdioClientTransport(new()
-    {
-        Name = "etabs",
-        Command = Path.Combine(AppContext.BaseDirectory, "etabs-mcp.exe"),
-    }));
+    public async Task InitializeAsync() => _client = await TestEtabs.StartServer();
 
     public async Task DisposeAsync() => await _client.DisposeAsync();
 
@@ -44,7 +40,7 @@ public sealed class LiveTests(ITestOutputHelper output) : IAsyncLifetime
     public async Task Status_and_summary_match_the_api()
     {
         var status = await Call("etabs_status");
-        Assert.Equal(_model.GetModelFilename(true), status.GetProperty("modelFile").GetString());
+        Assert.Equal(ModelFiles.Normalise(_model.GetModelFilename(true)), status.GetProperty("modelFile").GetString());
         Assert.Equal(_model.GetModelIsLocked(), status.GetProperty("modelLocked").GetBoolean());
 
         var summary = await Call("model_summary");
