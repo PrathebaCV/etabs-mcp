@@ -1,8 +1,9 @@
 # Builds the server into its own folder and points Claude Code at it.
 # Works while Claude is open: running sessions keep their old copy until restarted.
 #   .\update.ps1                  read-only (default)
+#   .\update.ps1 -Mode study      also allows study_options, on separate copies
 #   .\update.ps1 -Mode operate    also allows run_analysis and save_model_as
-param([ValidateSet('read-only', 'operate')][string]$Mode = 'read-only')
+param([ValidateSet('read-only', 'study', 'operate')][string]$Mode = 'read-only')
 $ErrorActionPreference = 'Stop'
 
 $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'

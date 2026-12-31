@@ -1,6 +1,6 @@
 # ETABS MCP Server: Design
 
-Status: **Approved. Phases 0, 1, 1b, 2 and 2b done; phase 3 is next** | Date: 2026-12-31
+Status: **Approved. Phases 0 to 3a done; phase 3b is next** | Date: 2026-12-31
 
 ## 1. Goal
 
@@ -106,6 +106,13 @@ tables cover most of the model and results without one tool per API method.
 | `seismic_check` | Spectrum against static shear, drift, torsion, modal mass |
 | `torsion_diagnosis` | Why the building twists: coupled modes, mass to stiffness gap, share of each line, likely causes |
 
+### Study (needs `study` or `operate` mode)
+
+| Tool | Purpose |
+|---|---|
+| `study_options` | Try changes on separate files, run each and compare |
+| `study_status` | Progress of the study |
+
 ### Operate (needs `operate` mode)
 
 | Tool | Purpose |
@@ -114,17 +121,18 @@ tables cover most of the model and results without one tool per API method.
 | `analysis_status` | Progress of the run |
 | `save_model_as` | Save to a new file; never overwrites |
 
-### Edit (needs `edit` mode)
+### Edit (needs `edit` mode; planned)
 
 | Tool | Purpose |
 |---|---|
+| `preview_option` | Show what applying a studied option would change |
+| `apply_option` | Apply it to the user's model, after approval and a backup |
 | `unlock_model` | Unlock for editing. **Discards analysis results** |
 | `preview_table_edit` | Validate a proposed change and show a before/after diff |
 | `apply_table_edit` | Apply a previewed change and return the import log |
 | `save_model` | Save over the current file, after a backup |
 
-Object-level tools (add frame, assign section, assign load) come after table
-editing has proved reliable. There will be no "run arbitrary API code" tool,
+Applying a studied option comes first (3b), then table edits (3c). There will be no "run arbitrary API code" tool,
 because it would bypass every safeguard below.
 
 ### Response rules
@@ -140,7 +148,7 @@ because it would bypass every safeguard below.
 ETABS models are engineering deliverables, and the API has no undo call that we
 have found. The server therefore enforces these rules itself:
 
-1. **Read-only by default.** `operate` and `edit` are enabled by a startup
+1. **Read-only by default.** `study`, `operate` and `edit` are enabled by a startup
    setting that the AI cannot change.
 2. **Two-step edits.** `preview` returns a one-time token tied to the exact
    change and the open file. `apply` requires it.
@@ -152,7 +160,7 @@ have found. The server therefore enforces these rules itself:
    operation was prepared for.
 6. **State restored.** Units and display selections changed for a read are put
    back afterwards.
-7. **Audit log.** Each operate or edit call is logged locally with time,
+7. **Audit log.** Each study, operate or edit call is logged locally with time,
    arguments and outcome.
 
 The MCP client's own approval prompt is an additional layer, not a replacement.
@@ -186,8 +194,31 @@ conversation. Check that this is acceptable for client projects.
 - Displacement ratios across the loaded direction are large but meaningless, so
   `seismic_check` reports only the ratio in the direction of the load.
 
-### Torsion diagnosis: method
+### Option studies: how they work
 
+1. Labels, stories, sections and sizes are checked on the open model. Nothing has
+   been saved or closed yet, so a mistake costs nothing.
+2. The study is refused if the model has unsaved changes, because reopening the file
+   would lose them. ETABS has no call for this. The server exports the model as text
+   (0.2 s) and compares it with the `.$et` text file ETABS writes on each save.
+   Headings are ignored: running a design adds an empty one. Which cases are set to
+   run is not in the text, so a change to that alone is not noticed.
+3. The model is saved to a new file, `now.EDB`, in a local study folder and analysed.
+   Each option starts again from that file, so options never build on each other.
+4. Before any change or run, the server checks that the study file is the one open.
+5. The user's file is reopened at the end, also after a failure. Its analysis results
+   and table selection are kept. Concrete design results that were not saved are lost,
+   and the result says so.
+
+- Sections are copied, never edited, because other members may share them. The copy
+  keeps the material, modifiers and reinforcement settings.
+- Only modal and earthquake cases are run.
+- After a text export ETABS asks for a file name at the next save. Reopening the file
+  clears this. A refusal for unsaved changes does not, so the message explains it.
+- `File.Save` without a name can open a dialog and block the API, so a name is
+  always given.
+
+### Torsion diagnosis: method
 ETABS leaves the centre of rigidity blank unless asked to calculate it, so the
 tool works it out from a static earthquake case with three steps: no
 eccentricity, plus and minus.
@@ -227,8 +258,10 @@ to it by process id.
 | 1b. Review tools | **Done** 2026-12-31 (v0.2.0) | Member, design and seismic summaries; grouping | Values match the tables and the API |
 | 2. Operate | **Done** 2026-12-31 (v0.3.0) | Torsion ratio fix, update script, `run_analysis`, `save_model_as` | Works on a copy of a model |
 | 2b. Torsion diagnosis | **Done** 2026-12-31 (v0.4.0) | `torsion_diagnosis`, connection fix | Exact on buildings solved by hand; two routes agree on a real model |
-| 3. Edit | **Next** | Preview/apply, unlock, backup, audit log | An edit is applied and the backup restores on a copy |
-| 4. Extend | Not started (add or move walls may come forward, to try torsion fixes) | Object tools, design checks, reports | Driven by actual use |
+| 3a. Option study | **Done** 2026-12-31 (v0.5.0) | `study_options`: sections, new walls, wall thickness | Matches the same study done by hand; the original is untouched |
+| 3b. Apply an option | **Next** | Preview, approval, backup, apply | An option is applied and the backup restores on a copy |
+| 3c. Table edits | Not started | Preview and apply for loads, combinations and other tables | As 3b |
+| 4. Extend | Not started | Design checks and reports, concrete design in option studies | Driven by actual use |
 
 ### Phase 2 scope
 

@@ -15,6 +15,9 @@ public interface IEtabsSession
     SeismicCheck GetSeismicCheck(SeismicRequest request);
     TorsionReport GetTorsionDiagnosis();
 
+    // Study mode and above.
+    StudyReport RunStudy(string modelFile, IReadOnlyList<StudyOption> options, Action<string> progress);
+
     // Operate mode only.
     AnalysisResult RunAnalysis(string modelFile, IReadOnlyList<string> cases);
     SaveResult SaveModelAs(string modelFile, string newFile);

@@ -1,8 +1,8 @@
 # ETABS MCP
 
 A local MCP server that lets Claude read the model open in ETABS 22 on Windows.
-It is read-only by default. An optional mode can run the analysis and save to a
-new file. It cannot edit the model.
+It is read-only by default. Optional modes can compare design options on separate
+copies, run the analysis and save to a new file. It cannot edit the open model.
 
 - [User guide](doc/user-guide.md)
 - [Design](doc/design.md)

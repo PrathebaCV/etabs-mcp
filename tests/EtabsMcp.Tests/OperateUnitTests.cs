@@ -7,10 +7,11 @@ public class ServerOptionsTests
     [Fact]
     public void Read_only_unless_asked()
     {
-        Assert.False(ServerOptions.Parse([]).Operate);
-        Assert.False(ServerOptions.Parse(["--mode", "read-only"]).Operate);
+        Assert.Equal(ServerLevel.ReadOnly, ServerOptions.Parse([]).Level);
+        Assert.Equal(ServerLevel.ReadOnly, ServerOptions.Parse(["--mode", "read-only"]).Level);
+        Assert.Equal((ServerLevel.Study, "study"), (ServerOptions.Parse(["--mode", "study"]).Level, ServerOptions.Parse(["--mode", "study"]).Mode));
         var options = ServerOptions.Parse(["--mode", "operate", "--pid", "42"]);
-        Assert.Equal((true, "operate", 42), (options.Operate, options.Mode, options.ProcessId));
+        Assert.Equal((ServerLevel.Operate, "operate", 42), (options.Level, options.Mode, options.ProcessId));
     }
 
     [Theory]
@@ -33,6 +34,7 @@ public sealed class ModelFileTests : IDisposable
     [Theory]
     [InlineData(@"D:\a\tower.$et", @"D:\a\tower.EDB")]
     [InlineData(@"D:\a\tower.EDB", @"D:\a\tower.EDB")]
+    [InlineData(@"D:\a\tower.e2k", @"D:\a\tower.EDB")]
     [InlineData(null, "")]
     public void The_text_backup_name_becomes_the_model_name(string? reported, string expected) =>
         Assert.Equal(expected, ModelFiles.Normalise(reported));

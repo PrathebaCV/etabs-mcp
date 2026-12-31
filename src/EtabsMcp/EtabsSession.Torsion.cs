@@ -22,11 +22,7 @@ public sealed partial class EtabsSession
         if (modal.Length == 0) throw new McpException("There are no modal results. Run the analysis in ETABS, including the modal case.");
         var notes = new List<string>();
 
-        var factors = Rows(ReadTable("Modal Direction Factors", [modal[0]]));
-        var modes = factors.Take(6).Select(r => Mode(r["Mode"], Num(r["Period"]), Num(r["UX"]), Num(r["UY"]), Num(r["RZ"]))).ToList();
-        var ratios = Rows(ReadTable("Modal Participating Mass Ratios", [modal[0]]));
-        var participation = new[] { ("X", "SumUX"), ("Y", "SumUY"), ("twist", "SumRZ") }.Select(p => new MassParticipation(
-            p.Item1, ratios.Max(r => Num(r[p.Item2])), ratios.FirstOrDefault(r => Num(r[p.Item2]) >= 0.9)?["Mode"])).ToList();
+        var (modes, participation) = Modes(modal[0]);
 
         var tables = GetTables().Select(t => t.Name).ToList();
         var directions = new List<DirectionTorsion>();
@@ -59,6 +55,17 @@ public sealed partial class EtabsSession
         notes.Add("The causes use rules of thumb, not a design code. Use them to choose what to try, then check by re-running the analysis.");
         notes.Add("Coupling values come from a simple one-floor model. Compare options with them; do not use them as results.");
         return new TorsionReport(ModelFile, Units().Length, modes, participation, directions, TorsionCauses.Find(directions, modes), notes);
+    }
+
+    /// <summary>The first six modes, and how quickly the modal mass builds up.</summary>
+    private (List<ModeCoupling> First, List<MassParticipation> Participation) Modes(string modalCase)
+    {
+        var factors = Rows(ReadTable("Modal Direction Factors", [modalCase]));
+        var modes = factors.Take(6).Select(r => Mode(r["Mode"], Num(r["Period"]), Num(r["UX"]), Num(r["UY"]), Num(r["RZ"]))).ToList();
+        var ratios = Rows(ReadTable("Modal Participating Mass Ratios", [modalCase]));
+        var participation = new[] { ("X", "SumUX"), ("Y", "SumUY"), ("twist", "SumRZ") }.Select(p => new MassParticipation(
+            p.Item1, ratios.Max(r => Num(r[p.Item2])), ratios.FirstOrDefault(r => Num(r[p.Item2]) >= 0.9)?["Mode"])).ToList();
+        return (modes, participation);
 
         static ModeCoupling Mode(string mode, double period, double x, double y, double twist) =>
             new(mode, period, x, y, twist, TorsionCauses.Describe(x, y, twist));

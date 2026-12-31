@@ -1,14 +1,17 @@
 namespace EtabsMcp;
 
+/// <summary>What the server may do. Each level includes the ones before it.</summary>
+public enum ServerLevel { ReadOnly, Study, Operate }
+
 /// <summary>Startup settings. They come from the command line only, so the AI cannot change them.</summary>
 /// <param name="ProcessId">The ETABS process to use. Null means the only one that is open.</param>
-public sealed record ServerOptions(bool Operate, int? ProcessId, string DataFolder)
+public sealed record ServerOptions(ServerLevel Level, int? ProcessId, string DataFolder)
 {
-    public string Mode => Operate ? "operate" : "read-only";
+    public string Mode => Level switch { ServerLevel.Operate => "operate", ServerLevel.Study => "study", _ => "read-only" };
 
     public static ServerOptions Parse(string[] args)
     {
-        var options = new ServerOptions(false, null, Path.Combine(
+        var options = new ServerOptions(ServerLevel.ReadOnly, null, Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EtabsMcp"));
         for (var i = 0; i < args.Length; i += 2)
         {
@@ -17,11 +20,12 @@ public sealed record ServerOptions(bool Operate, int? ProcessId, string DataFold
             {
                 "--mode" => options with
                 {
-                    Operate = value switch
+                    Level = value switch
                     {
-                        "operate" => true,
-                        "read-only" => false,
-                        _ => throw new ArgumentException($"Unknown mode '{value}'. Use read-only or operate."),
+                        "operate" => ServerLevel.Operate,
+                        "study" => ServerLevel.Study,
+                        "read-only" => ServerLevel.ReadOnly,
+                        _ => throw new ArgumentException($"Unknown mode '{value}'. Use read-only, study or operate."),
                     },
                 },
                 "--pid" => options with

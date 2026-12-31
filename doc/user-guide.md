@@ -1,10 +1,11 @@
 # ETABS MCP: User Guide
 
-Version 0.4. Ask Claude questions about the model open in ETABS.
+Version 0.5. Ask Claude questions about the model open in ETABS.
 
 By default it is **read-only**: it cannot edit, unlock, analyse or save your
-model. You can switch on **operate mode** to let Claude run the analysis and save
-to a new file (section 8). No mode can edit or unlock the model.
+model. Section 8 explains two modes you can switch on: **study mode** tries changes
+on separate copies, and **operate mode** can also run the analysis and save to a new
+file. No mode can edit or unlock your own model.
 
 ## 1. Before you start
 
@@ -114,17 +115,37 @@ results for, then puts your selection back. If that ever fails, the answer
 includes a warning and you can reselect them in Show Tables. The model itself
 is not changed.
 
-## 8. Operate mode
+## 8. Study and operate mode
 
 **Turn it on or off**, then restart Claude:
 
 ```powershell
 cd D:\pratheba\github\etabs-mcp
+powershell -ExecutionPolicy Bypass -File .\update.ps1 -Mode study
 powershell -ExecutionPolicy Bypass -File .\update.ps1 -Mode operate
 powershell -ExecutionPolicy Bypass -File .\update.ps1
 ```
 
-The second command goes back to read-only. Claude cannot change the mode itself.
+Choose one. Operate mode includes study mode. The last command goes back to read-only. Claude cannot change the mode itself.
+
+### Study mode: compare options
+
+Ask, for example: "Compare 380 x 1200 for C20 and C21 with a 200 mm wall between C20
+and C21." Claude can change column and beam sizes, add walls between two columns and
+change wall thickness, on all stories or the ones you name. It compares up to six
+options with the present model: periods, twist, modal mass, torsion ratios, drifts and
+base shear.
+
+- **Save your model first.** A study is refused if there are unsaved changes. ETABS may
+  then ask for a file name at your next save: choose the same file.
+- **Your file is not changed.** ETABS closes it during the study and reopens it after.
+  Do not work in ETABS until the study ends. You may have to run concrete design again.
+- Each option takes about as long as one analysis.
+- Only stiffness is compared. Member design, foundations, openings and cost are not.
+- Study files go to `%LOCALAPPDATA%\EtabsMcp\studies`. You can open any option in ETABS.
+  They include results and can be large, so delete old ones yourself.
+
+### Operate mode: run and save
 
 | Ask | What happens |
 |---|---|
@@ -144,7 +165,7 @@ The second command goes back to read-only. Claude cannot change the mode itself.
 - While an analysis runs, other ETABS questions are refused until it ends. Do not
   close Claude during a run: ETABS carries on, but your choice of load cases to
   run is not put back.
-- Every run and save is recorded in `%LOCALAPPDATA%\EtabsMcp\audit.log`.
+- Every study, run and save is recorded in `%LOCALAPPDATA%\EtabsMcp\audit.log`.
 
 ## 9. Tools
 
@@ -162,6 +183,8 @@ The second command goes back to read-only. Claude cannot change the mode itself.
 | `design_summary` | Concrete design: failed members grouped, governing results, framing type overwrites |
 | `seismic_check` | Spectrum against static base shear, drifts, torsion ratios, modal mass |
 | `torsion_diagnosis` | Why the building twists: coupled modes, mass to stiffness gap, what each wall and column line carries, likely causes |
+| `study_options` | Study mode: try changes on separate copies and compare |
+| `study_status` | Study mode: progress of the study |
 | `run_analysis` | Operate mode: run chosen load cases |
 | `analysis_status` | Operate mode: progress of that run |
 | `save_model_as` | Operate mode: save to a new file |
@@ -177,13 +200,14 @@ The second command goes back to read-only. Claude cannot change the mode itself.
 | Claude does not use the tools | Start a new Claude session and mention "etabs" in the question |
 | Wrong model | Close the other ETABS windows |
 | "Refused: ETABS has ... open" | Claude named another model. Check which one you mean |
-| "the analysis ... is still running" | Wait for it to finish |
+| "the analysis ... is still running" or "the study ... is still running" | Wait for it to finish |
+| "the model has unsaved changes" | Save the model in ETABS, to the same file, then ask again |
 
 **Turn it off:** `claude mcp remove etabs -s user`
 
 ## 11. Update after code changes
 
-Claude can stay open. Add `-Mode operate` if you use that mode:
+Claude can stay open. Add `-Mode study` or `-Mode operate` if you use that mode:
 
 ```powershell
 cd D:\pratheba\github\etabs-mcp
@@ -197,15 +221,16 @@ Then restart Claude. Each version goes into its own folder under
 designed model open:
 
 ```powershell
-dotnet test --filter "Category!=Live&Category!=Operate"
+dotnet test --filter "Category!=Live&Category!=Operate&Category!=Study"
 dotnet test --filter "Category=Live"
 ```
 
-The operate tests run the analysis and save files. **Use a copy of a model**:
+The operate and study tests run the analysis and save files. **Use a copy of a model**:
 
 ```powershell
 $env:ETABS_MCP_TEST_MODEL = "D:\path\to\copy.EDB"
 dotnet test --filter "Category=Operate"
+dotnet test --filter "Category=Study"
 ```
 
 If several ETABS windows are open, also set `$env:ETABS_MCP_TEST_PID` to the

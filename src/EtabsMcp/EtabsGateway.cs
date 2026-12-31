@@ -10,7 +10,11 @@ public sealed class EtabsJob(string name, Task<object?> work)
     public Task<object?> Work => work;
     public DateTime Started { get; } = DateTime.Now;
     public DateTime? Finished { get; internal set; }
+    public string? Step { get; internal set; }
 }
+
+/// <param name="Step">What a running job is doing now, when it has several parts.</param>
+public record JobProgress<T>(string State, DateTime Started, double Seconds, string? Step, T? Result, string? Error) where T : class;
 
 /// <summary>
 /// Runs every ETABS call, one at a time, on a single STA thread. Each Claude session starts its own server,
@@ -71,10 +75,31 @@ public sealed class EtabsGateway : IDisposable
         }
     }
 
+    /// <summary>Called by a job to say what it is doing.</summary>
+    public void Report(string step)
+    {
+        // Taking the lock makes sure LastJob is already the job that is calling.
+        lock (_jobLock) LastJob!.Step = step;
+    }
+
+    /// <summary>Waits for the last job of this name to end, but no longer than asked.</summary>
+    public async Task<JobProgress<T>> WaitForJob<T>(string name, int waitSeconds, CancellationToken ct) where T : class
+    {
+        if (waitSeconds is < 0 or > 50) throw new McpException("waitSeconds must be between 0 and 50.");
+        var job = LastJob is { } last && last.Name == name ? last : throw new McpException($"The last job started from this session was not a {name}.");
+        await Task.WhenAny(job.Work, Task.Delay(TimeSpan.FromSeconds(waitSeconds), ct));
+        ct.ThrowIfCancellationRequested();
+        var seconds = Math.Round(((job.Finished ?? DateTime.Now) - job.Started).TotalSeconds, 1);
+        if (!job.Work.IsCompleted) return new JobProgress<T>("running", job.Started, seconds, job.Step, null, null);
+        return job.Work.IsFaulted
+            ? new JobProgress<T>("failed", job.Started, seconds, null, null, job.Work.Exception!.GetBaseException().Message)
+            : new JobProgress<T>("finished", job.Started, seconds, null, (T)job.Work.Result!, null);
+    }
+
     private void ThrowIfJobRunning()
     {
         if (LastJob is { Work.IsCompleted: false } job)
-            throw new McpException($"ETABS is busy: the {job.Name} started at {job.Started:HH:mm:ss} is still running. Call analysis_status and wait for it to end.");
+            throw new McpException($"ETABS is busy: the {job.Name} started at {job.Started:HH:mm:ss} is still running. Call {job.Name}_status and wait for it to end.");
     }
 
     /// <summary>Attaches to ETABS and runs <paramref name="operation"/>. Failures become readable MCP errors.</summary>

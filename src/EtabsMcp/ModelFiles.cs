@@ -6,9 +6,9 @@ namespace EtabsMcp;
 /// <summary>File rules, backups and the audit log for tools that run or save. No ETABS dependency.</summary>
 public static class ModelFiles
 {
-    /// <summary>After a save ETABS reports the name of its text backup (.$et) instead of the model.</summary>
+    /// <summary>After a save or a text export ETABS reports the name of a text file (.$et or .e2k) instead of the model.</summary>
     public static string Normalise(string? file) =>
-        file is null ? "" : file.EndsWith(".$et", StringComparison.OrdinalIgnoreCase) ? Path.ChangeExtension(file, ".EDB") : file;
+        file is null ? "" : Path.GetExtension(file).ToLowerInvariant() is ".$et" or ".e2k" ? Path.ChangeExtension(file, ".EDB") : file;
 
     /// <summary>Refuses to act unless the caller names the model that is really open.</summary>
     public static void CheckIsOpen(string open, string expected)

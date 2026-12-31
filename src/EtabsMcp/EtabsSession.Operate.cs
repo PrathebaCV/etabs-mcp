@@ -9,7 +9,7 @@ public sealed partial class EtabsSession
 {
     public AnalysisResult RunAnalysis(string modelFile, IReadOnlyList<string> cases)
     {
-        CheckMayOperate(modelFile);
+        CheckMay(ServerLevel.Operate, modelFile);
         var before = RunFlags();
         string[] requested;
         if (cases.Count == 0) requested = before.Where(f => f.Value).Select(f => f.Key).ToArray();
@@ -36,9 +36,7 @@ public sealed partial class EtabsSession
         int result;
         try
         {
-            Check(_model.Analyze.SetRunCaseFlag("", false, true), "choose the load cases to run");
-            foreach (var c in toRun) Check(_model.Analyze.SetRunCaseFlag(c, true, false), $"set '{c}' to run");
-            result = _model.Analyze.RunAnalysis();
+            result = RunOnly(toRun);
         }
         finally
         {
@@ -61,7 +59,7 @@ public sealed partial class EtabsSession
 
     public SaveResult SaveModelAs(string modelFile, string newFile)
     {
-        CheckMayOperate(modelFile);
+        CheckMay(ServerLevel.Operate, modelFile);
         var original = ModelFile;
         var target = ModelFiles.CheckNew(newFile);
         Check(_model.File.Save(target), $"save to '{target}'");
@@ -74,12 +72,20 @@ public sealed partial class EtabsSession
         ]);
     }
 
-    private void CheckMayOperate(string modelFile)
+    private void CheckMay(ServerLevel needed, string modelFile)
     {
-        if (!_options.Operate) throw new McpException("The server is in read-only mode.");
+        if (_options.Level < needed) throw new McpException($"The server is in {_options.Mode} mode, which does not allow this.");
         if (_instances > 1 && _options.ProcessId is null)
             throw new McpException($"Refused: {_instances} ETABS windows are open. Close all but the one to work on.");
         ModelFiles.CheckIsOpen(ModelFile, modelFile);
+    }
+
+    /// <summary>Sets just these cases to run, and runs them. Returns the ETABS code, 0 for success.</summary>
+    private int RunOnly(IEnumerable<string> cases)
+    {
+        Check(_model.Analyze.SetRunCaseFlag("", false, true), "choose the load cases to run");
+        foreach (var c in cases) Check(_model.Analyze.SetRunCaseFlag(c, true, false), $"set '{c}' to run");
+        return _model.Analyze.RunAnalysis();
     }
 
     private Dictionary<string, bool> RunFlags()

@@ -4,8 +4,6 @@ using ModelContextProtocol.Server;
 
 namespace EtabsMcp;
 
-public record AnalysisProgress(string State, DateTime Started, double Seconds, AnalysisResult? Result, string? Error);
-
 /// <summary>Tools that run or save. Only registered when the server is started with --mode operate.</summary>
 [McpServerToolType]
 public sealed class OperateTools(EtabsGateway etabs, ServerOptions options)
@@ -16,7 +14,7 @@ public sealed class OperateTools(EtabsGateway etabs, ServerOptions options)
     [Description("Run the analysis in ETABS. This also saves the open model file, after a backup. It never unlocks the model. " +
         "Returns at once if the run takes long: then call analysis_status until it has finished. " +
         "Tell the user which model and cases will run before calling this.")]
-    public async Task<AnalysisProgress> Run(
+    public async Task<JobProgress<AnalysisResult>> Run(
         [Description(FileHelp)] string modelFile,
         [Description("Load cases to run. Leave out to run the cases set to run in ETABS")] string[]? cases = null)
     {
@@ -42,19 +40,9 @@ public sealed class OperateTools(EtabsGateway etabs, ServerOptions options)
 
     [McpServerTool(Name = "analysis_status", ReadOnly = true, OpenWorld = false)]
     [Description("Progress of the analysis started by run_analysis: running, finished or failed. Waits for it to end, up to waitSeconds.")]
-    public async Task<AnalysisProgress> Status(
-        [Description("Longest time to wait, 0 to 50 seconds")] int waitSeconds = 30, CancellationToken ct = default)
-    {
-        if (waitSeconds is < 0 or > 50) throw new McpException("waitSeconds must be between 0 and 50.");
-        var job = etabs.LastJob ?? throw new McpException("No analysis has been started from this session.");
-        await Task.WhenAny(job.Work, Task.Delay(TimeSpan.FromSeconds(waitSeconds), ct));
-        ct.ThrowIfCancellationRequested();
-        var seconds = Math.Round(((job.Finished ?? DateTime.Now) - job.Started).TotalSeconds, 1);
-        if (!job.Work.IsCompleted) return new AnalysisProgress("running", job.Started, seconds, null, null);
-        return job.Work.IsFaulted
-            ? new AnalysisProgress("failed", job.Started, seconds, null, job.Work.Exception!.GetBaseException().Message)
-            : new AnalysisProgress("finished", job.Started, seconds, (AnalysisResult)job.Work.Result!, null);
-    }
+    public Task<JobProgress<AnalysisResult>> Status(
+        [Description("Longest time to wait, 0 to 50 seconds")] int waitSeconds = 30, CancellationToken ct = default) =>
+        etabs.WaitForJob<AnalysisResult>("analysis", waitSeconds, ct);
 
     [McpServerTool(Name = "save_model_as", ReadOnly = false, Destructive = false, OpenWorld = false)]
     [Description("Save the open model to a new file. Never overwrites. Afterwards ETABS has the new file open, without analysis results. " +
